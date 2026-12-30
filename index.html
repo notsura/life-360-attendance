@@ -75,8 +75,12 @@
     </select>
 
     <label for="pin">Volunteer PIN</label>
-    <input id="pin" type="password" inputmode="numeric"
-      placeholder="Enter volunteer PIN">
+    <input
+      id="pin"
+      type="password"
+      inputmode="numeric"
+      placeholder="Enter volunteer PIN"
+    >
 
     <button id="startButton" onclick="startScanner()">
       Start QR Scanner
@@ -119,14 +123,20 @@
 
       scanner.start(
         { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 230, height: 230 } },
+        {
+          fps: 10,
+          qrbox: { width: 230, height: 230 }
+        },
         function(decodedText) {
           if (processing) return;
-          processing = true;
 
+          processing = true;
           scanner.pause(true);
-          showResult("QR detected: " + decodedText +
-            "\nChecking registration...");
+
+          showResult(
+            "QR detected: " + decodedText +
+            "\nChecking registration..."
+          );
 
           sendAttendance(decodedText);
         }
@@ -142,6 +152,26 @@
       const venue = document.getElementById("venue").value;
       const pin = document.getElementById("pin").value.trim();
 
+      const script = document.createElement("script");
+      let completed = false;
+      let requestTimeout;
+
+      function cleanup() {
+        if (completed) return;
+
+        completed = true;
+        clearTimeout(requestTimeout);
+
+        script.remove();
+        processing = false;
+
+        setTimeout(function() {
+          if (scanner) {
+            scanner.resume();
+          }
+        }, 2500);
+      }
+
       window.handleAttendanceResponse = function(data) {
         showResult(
           (data.success ? "SUCCESS\n" : "FAILED\n") +
@@ -149,20 +179,17 @@
           data.message
         );
 
-        processing = false;
-
-        setTimeout(function() {
-          if (scanner) scanner.resume();
-        }, 2500);
+        cleanup();
       };
 
-      const script = document.createElement("script");
-
       script.onerror = function() {
-        showResult("Could not connect to attendance server. Check internet and deployment access.");
-        processing = false;
-        if (scanner) scanner.resume();
-        script.remove();
+        if (completed) return;
+
+        showResult(
+          "Connection failed. Please check internet and try again."
+        );
+
+        cleanup();
       };
 
       const params = new URLSearchParams({
@@ -174,11 +201,19 @@
       });
 
       script.src = API_URL + "?" + params.toString();
-      document.body.appendChild(script);
+      script.async = true;
 
-      script.onload = function() {
-        script.remove();
-      };
+      requestTimeout = setTimeout(function() {
+        if (completed) return;
+
+        showResult(
+          "Server response timed out. Please try scanning again."
+        );
+
+        cleanup();
+      }, 15000);
+
+      document.body.appendChild(script);
     }
   </script>
 </body>
