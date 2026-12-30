@@ -5,7 +5,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>LIFE @ 360 Attendance</title>
-
   <script src="https://unpkg.com/html5-qrcode"></script>
 
   <style>
@@ -23,16 +22,18 @@
       padding: 24px;
       border-radius: 14px;
       text-align: center;
+      box-sizing: border-box;
     }
 
     h1 { color: #176b45; }
 
-    select, button {
+    select, input, button {
       width: 100%;
       padding: 14px;
-      margin: 12px 0;
+      margin: 10px 0;
       font-size: 16px;
       border-radius: 8px;
+      box-sizing: border-box;
     }
 
     button {
@@ -40,6 +41,10 @@
       color: white;
       border: none;
       cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: 0.6;
     }
 
     #reader {
@@ -53,6 +58,7 @@
       border-radius: 8px;
       background: #eef3f0;
       overflow-wrap: anywhere;
+      white-space: pre-line;
     }
   </style>
 </head>
@@ -62,29 +68,45 @@
     <h1>LIFE @ 360</h1>
     <h3>Participant Attendance</h3>
 
-    <label>Select Venue</label>
-
+    <label for="venue">Select Venue</label>
     <select id="venue">
       <option value="male">Male – Irshadul Athfal Madrasa</option>
       <option value="female">Female – Najumul Huda Madrasa</option>
     </select>
 
-    <button onclick="startScanner()">Start QR Scanner</button>
+    <label for="pin">Volunteer PIN</label>
+    <input id="pin" type="password" inputmode="numeric"
+      placeholder="Enter volunteer PIN">
+
+    <button id="startButton" onclick="startScanner()">
+      Start QR Scanner
+    </button>
 
     <div id="reader"></div>
-
-    <div id="result">
-      Waiting for QR scan...
-    </div>
+    <div id="result">Waiting for QR scan...</div>
   </div>
 
   <script>
+    const API_URL =
+      "https://script.google.com/macros/s/AKfycbyRlqSlWSSUDN-fGfUEkHwB9ReqWp5-fakv2O58tAwyZ6TtpY_ovBd9Ee7J0AeAMzZc/exec";
+
     let scanner;
+    let processing = false;
+
+    function showResult(message) {
+      document.getElementById("result").textContent = message;
+    }
 
     function startScanner() {
+      const pin = document.getElementById("pin").value.trim();
+
+      if (!pin) {
+        showResult("Please enter the volunteer PIN.");
+        return;
+      }
+
       if (typeof Html5Qrcode === "undefined") {
-        document.getElementById("result").textContent =
-          "Scanner library could not load. Check internet.";
+        showResult("Scanner library could not load. Check internet.");
         return;
       }
 
@@ -92,22 +114,71 @@
         scanner = new Html5Qrcode("reader");
       }
 
+      document.getElementById("startButton").disabled = true;
+      showResult("Starting camera...");
+
       scanner.start(
         { facingMode: "environment" },
-        {
-          fps: 10,
-          qrbox: { width: 230, height: 230 }
-        },
+        { fps: 10, qrbox: { width: 230, height: 230 } },
         function(decodedText) {
-          document.getElementById("result").textContent =
-            "QR detected successfully!\nParticipant ID: " + decodedText;
+          if (processing) return;
+          processing = true;
 
           scanner.pause(true);
+          showResult("QR detected: " + decodedText +
+            "\nChecking registration...");
+
+          sendAttendance(decodedText);
         }
-      ).catch(function(error) {
-        document.getElementById("result").textContent =
-          "Camera error: " + error;
+      ).then(function() {
+        showResult("Camera ready. Scan a participant QR code.");
+      }).catch(function(error) {
+        document.getElementById("startButton").disabled = false;
+        showResult("Camera error: " + error);
       });
+    }
+
+    function sendAttendance(participantId) {
+      const venue = document.getElementById("venue").value;
+      const pin = document.getElementById("pin").value.trim();
+
+      window.handleAttendanceResponse = function(data) {
+        showResult(
+          (data.success ? "SUCCESS\n" : "FAILED\n") +
+          (data.name ? "Name: " + data.name + "\n" : "") +
+          data.message
+        );
+
+        processing = false;
+
+        setTimeout(function() {
+          if (scanner) scanner.resume();
+        }, 2500);
+      };
+
+      const script = document.createElement("script");
+
+      script.onerror = function() {
+        showResult("Could not connect to attendance server. Check internet and deployment access.");
+        processing = false;
+        if (scanner) scanner.resume();
+        script.remove();
+      };
+
+      const params = new URLSearchParams({
+        action: "checkIn",
+        id: participantId.trim(),
+        venue: venue,
+        pin: pin,
+        callback: "handleAttendanceResponse"
+      });
+
+      script.src = API_URL + "?" + params.toString();
+      document.body.appendChild(script);
+
+      script.onload = function() {
+        script.remove();
+      };
     }
   </script>
 </body>
