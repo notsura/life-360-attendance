@@ -165,11 +165,9 @@
         script.remove();
         processing = false;
 
-        setTimeout(function() {
-          if (scanner) {
-            scanner.resume();
-          }
-        }, 2500);
+        if (scanner) {
+  scanner.resume();
+}
       }
 
       window.handleAttendanceResponse = function(data) {
